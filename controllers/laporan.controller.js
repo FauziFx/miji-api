@@ -8,10 +8,6 @@ const getLaporanTransaksi = async (req, res, next) => {
     const page = parseInt(req.query.page) || 1;
     const limit = parseInt(req.query.limit) || 10;
     const offset = limit * (page - 1);
-    // const totalRows = await pool.query(
-    //   `SELECT COUNT(id) as totalRow FROM tbl_transaksi`
-    // );
-    // const totalPage = Math.ceil(totalRows[0][0].totalRow / limit);
 
     const startDate = req.query.start_date || getCurrentDate();
     const endDate = req.query.end_date || getCurrentDate();
@@ -22,7 +18,6 @@ const getLaporanTransaksi = async (req, res, next) => {
     let filterTgl = "";
     let filterPagination = "";
     if (mobile == "n") {
-      // filterTgl = `WHERE DATE(tanggal) BETWEEN ? AND ? AND jenis_transaksi = ?`;
       if (id_toko == 0) {
         filterTgl = `WHERE DATE(tanggal) BETWEEN ? AND ?`;
       } else {
@@ -57,18 +52,59 @@ const getLaporanTransaksi = async (req, res, next) => {
     const [total_transaksi] = await getTotalTransaksi(
       startDate,
       endDate,
-      id_toko
+      id_toko,
     );
+
+    const [rows] = await pool.query(
+      `SELECT 
+        DATE_FORMAT(t.tanggal, '%Y-%m-%d') as tgl, 
+        tk.nama_toko, 
+        SUM(t.total) as total_harian
+     FROM tbl_transaksi t
+     JOIN tbl_toko tk ON t.id_toko = tk.id
+     WHERE DATE(t.tanggal) >= ? AND DATE(t.tanggal) <= ?
+     GROUP BY tgl, tk.nama_toko
+     ORDER BY tgl ASC`,
+      [startDate, endDate],
+    );
+
+    // 2. Ambil semua list toko yang ada di database (untuk dataset)
+    const [stores] = await pool.query(`SELECT nama_toko FROM tbl_toko`);
+
+    // 3. Generate array tanggal lengkap dari start ke end
+    const dateLabels = [];
+    let curr = new Date(startDate);
+    const last = new Date(endDate);
+    while (curr <= last) {
+      dateLabels.push(curr.toISOString().split("T")[0]);
+      curr.setDate(curr.getDate() + 1);
+    }
+
+    // 4. Transformasi Data agar sinkron (The Normalizer)
+    const finalDatasets = stores.map((store) => {
+      const dataPoint = dateLabels.map((label) => {
+        // Cari apakah di baris SQL ada data untuk toko X di tanggal Y
+        const match = rows.find(
+          (r) => r.tgl === label && r.nama_toko === store.nama_toko,
+        );
+        return match ? parseFloat(match.total_harian) : 0;
+      });
+
+      return {
+        label: store.nama_toko,
+        data: dataPoint,
+      };
+    });
+
     res.status(200).json({
       success: true,
       data_total: total_transaksi,
-      page: page,
-      limit: limit,
+      data_chart: {
+        labels: dateLabels,
+        datasets: finalDatasets,
+      },
       data: response,
     });
-    // tanggal_yg_bener: moment(response.tanggal)
-    //     .tz("Asia/Jakarta")
-    //     .format("dddd, DD MMMM YYYY"),
   } catch (error) {
     next(error);
   }
@@ -123,18 +159,57 @@ const getLaporanRingkasan = async (req, res, next) => {
     const startDate = req.query.start_date || getCurrentDate();
     const endDate = req.query.end_date || getCurrentDate();
 
-    const query = `SELECT tbl_toko.nama_toko, SUM(tbl_transaksi.total) AS total FROM tbl_transaksi JOIN tbl_toko ON tbl_toko.id = tbl_transaksi.id_toko WHERE date(tbl_transaksi.tanggal) BETWEEN ? AND ? GROUP BY tbl_toko.nama_toko;`;
-    const queryMetodePembayaran = `SELECT metode_pembayaran, SUM(total) AS total FROM tbl_transaksi WHERE DATE(tanggal) BETWEEN ? AND ? GROUP BY metode_pembayaran`;
+    // Ambil id_toko dari query params (bisa berupa string tunggal atau array)
+    let idToko = req.query.id_toko;
 
-    const [resultPenjualan] = await pool.query(query, [startDate, endDate]);
-    const [resultMetodePembayaran] = await pool.query(queryMetodePembayaran, [
-      startDate,
-      endDate,
-    ]);
+    // Pastikan idToko menjadi array agar konsisten untuk query IN
+    if (idToko && !Array.isArray(idToko)) {
+      idToko = [idToko];
+    }
+
+    // Logic penambahan filter toko ke Query
+    let filterToko = "";
+    let queryParams = [startDate, endDate];
+
+    if (idToko && idToko.length > 0) {
+      filterToko = ` AND tbl_transaksi.id_toko IN (?) `;
+      queryParams.push(idToko); // Masukkan array id_toko ke parameter
+    }
+
+    const query = `SELECT 
+                    tbl_toko.nama_toko, 
+                    SUM(tbl_transaksi.total) AS total 
+                  FROM 
+                    tbl_transaksi 
+                  JOIN tbl_toko 
+                    ON tbl_toko.id = tbl_transaksi.id_toko 
+                  WHERE 
+                    date(tbl_transaksi.tanggal) BETWEEN ? AND ? 
+                    ${filterToko}
+                  GROUP BY tbl_toko.nama_toko;`;
+
+    const queryMetodePembayaran = `SELECT 
+                                    metode_pembayaran, 
+                                    SUM(total) AS total 
+                                  FROM 
+                                    tbl_transaksi 
+                                  WHERE 
+                                    DATE(tanggal) BETWEEN ? AND ? 
+                                    ${filterToko}
+                                  GROUP BY metode_pembayaran`;
+
+    // Eksekusi query dengan parameter yang dinamis
+    // Catatan: Jika Anda menggunakan mysql2/pool, format [?] untuk array otomatis ditangani
+    const [resultPenjualan] = await pool.query(query, queryParams);
+    const [resultMetodePembayaran] = await pool.query(
+      queryMetodePembayaran,
+      queryParams,
+    );
 
     res.status(200).json({
       penjualan: resultPenjualan,
       metodePembayaran: resultMetodePembayaran,
+      log: queryParams,
     });
   } catch (error) {
     next(error);
@@ -255,7 +330,7 @@ const getLaporanPos = async (req, res, next) => {
     const [response] = await pool.query(query, [tanggal, id_toko]);
     const total_item_terjual = response.reduce(
       (accum, item) => accum + item.qty,
-      0
+      0,
     );
 
     // const queryTotalMaGrup = `SELECT IFNULL(SUM(total), 0) AS totalMaGrup FROM tbl_transaksi WHERE DATE(tanggal)  = ? AND jenis_transaksi='magrup'`;
