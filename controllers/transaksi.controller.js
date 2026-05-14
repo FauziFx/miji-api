@@ -11,13 +11,13 @@ const createTransaksi = async (req, res, next) => {
       status,
       transaksi_detail, // Array detail transaksi
       id_toko,
+      pelanggan,
     } = req.body;
-    const id_pelanggan = req.body.id_pelanggan || 0;
     const kembalian = bayar - total;
 
     const [[{ maxNota }]] = await pool.query(
       `SELECT MAX(no_nota) as maxNota FROM tbl_transaksi WHERE DATE(tanggal) = ?`,
-      [getCurrentDate().tanggal]
+      [getCurrentDate().tanggal],
     );
 
     let noNota;
@@ -30,7 +30,17 @@ const createTransaksi = async (req, res, next) => {
     }
 
     // Insert transaksi
-    const query = `INSERT INTO tbl_transaksi (no_nota, total, bayar, kembalian, jenis_transaksi, metode_pembayaran, id_toko, id_pelanggan) VALUES (?,?,?,?,?,?,?,?)`;
+    const query = `INSERT INTO tbl_transaksi 
+                    (
+                      no_nota, 
+                      total, 
+                      bayar, 
+                      kembalian, 
+                      jenis_transaksi, 
+                      metode_pembayaran, 
+                      id_toko, 
+                      pelanggan
+                    ) VALUES (?,?,?,?,?,?,?,?)`;
     const [{ insertId }] = await pool.query(query, [
       noNota,
       total,
@@ -39,7 +49,7 @@ const createTransaksi = async (req, res, next) => {
       jenis_transaksi,
       metode_pembayaran,
       id_toko,
-      id_pelanggan,
+      pelanggan,
       status,
     ]);
 
