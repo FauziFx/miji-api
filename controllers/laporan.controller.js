@@ -104,6 +104,8 @@ const getLaporanTransaksi = async (req, res, next) => {
         datasets: finalDatasets,
       },
       data: response,
+      page: page,
+      limit: limit,
     });
   } catch (error) {
     next(error);
@@ -129,8 +131,17 @@ const getTotalTransaksi = async (start_date, end_date, id_toko) => {
 const getLaporanTransaksiById = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const query = `SELECT tbl_transaksi.no_nota, tbl_transaksi.tanggal, tbl_transaksi.total, tbl_transaksi.bayar, tbl_transaksi.kembalian, 
-                    tbl_transaksi.jenis_transaksi, tbl_transaksi.metode_pembayaran, tbl_transaksi.status, tbl_toko.nama_toko,
+    const query = `SELECT 
+                    tbl_transaksi.no_nota, 
+                    tbl_transaksi.tanggal, 
+                    tbl_transaksi.total, 
+                    tbl_transaksi.bayar, 
+                    tbl_transaksi.kembalian, 
+                    tbl_transaksi.jenis_transaksi, 
+                    tbl_transaksi.metode_pembayaran, 
+                    tbl_transaksi.status, 
+                    tbl_transaksi.pelanggan, 
+                    tbl_toko.nama_toko,
                     JSON_ARRAYAGG(JSON_OBJECT(
                         'id_varian', tbl_transaksi_detail.id_varian,
                         'nama_produk', tbl_transaksi_detail.nama_produk,
@@ -215,59 +226,6 @@ const getLaporanRingkasan = async (req, res, next) => {
     next(error);
   }
 };
-
-// const getLaporanRingkasan = async (req, res, next) => {
-//   try {
-//     const startDate = req.query.start_date || getCurrentDate();
-//     const endDate = req.query.end_date || getCurrentDate();
-
-//     const queryTotalPenjualan = `SELECT SUM(total) AS totalPenjualan FROM tbl_transaksi WHERE DATE(tanggal) BETWEEN ? AND ? AND status = 'lunas'`;
-//     const queryTotalMaGrup = `SELECT SUM(total) AS totalMaGrup FROM tbl_transaksi WHERE DATE(tanggal) BETWEEN ? AND ? AND jenis_transaksi='magrup'`;
-//     const queryTotalRefund = `SELECT SUM(total) AS totalRefund FROM tbl_transaksi WHERE DATE(tanggal) BETWEEN ? AND ? AND status='refund'`;
-//     const queryMetodePembayaran = `SELECT metode_pembayaran, SUM(total) AS total from tbl_transaksi where jenis_transaksi = 'umum' AND DATE(tanggal) BETWEEN ? AND ? GROUP by metode_pembayaran`;
-
-//     const [[{ totalPenjualan }]] = await pool.query(queryTotalPenjualan, [
-//       startDate,
-//       endDate,
-//     ]);
-//     const [[{ totalMaGrup }]] = await pool.query(queryTotalMaGrup, [
-//       startDate,
-//       endDate,
-//     ]);
-//     const [[{ totalRefund }]] = await pool.query(queryTotalRefund, [
-//       startDate,
-//       endDate,
-//     ]);
-//     const [resultMetodePembayaran] = await pool.query(queryMetodePembayaran, [
-//       startDate,
-//       endDate,
-//     ]);
-
-//     var mapped = resultMetodePembayaran.map((item) => ({
-//       [item.metode_pembayaran]: item.total,
-//     }));
-//     let listMetode = { tunai: 0, transfer: 0, qris: 0, edc: 0 };
-//     var newObj = Object.assign(listMetode, ...mapped);
-
-//     let TotalPenjualan = parseInt(totalPenjualan) || 0;
-//     let TotalMaGrup = parseInt(totalMaGrup) || 0;
-//     let TotalRefund = parseInt(totalRefund) || 0;
-//     let Total = TotalPenjualan - TotalMaGrup + TotalRefund;
-
-//     res.status(200).json({
-//       totalPenjualan: TotalPenjualan,
-//       totalMaGrup: TotalMaGrup,
-//       totalRefund: TotalRefund,
-//       total: Total,
-//       tunai: newObj.tunai,
-//       transfer: newObj.transfer,
-//       qris: newObj.qris,
-//       edc: newObj.edc,
-//     });
-//   } catch (error) {
-//     next(error);
-//   }
-// };
 
 const getLaporanMaGrup = async (req, res, next) => {
   try {
