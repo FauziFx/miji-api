@@ -1,7 +1,7 @@
 {
-  "name": "backoffice-api",
+  "name": "miji-api",
   "version": "1.0.0",
-  "description": "backoffice api",
+  "description": "miji api",
   "main": "index.js",
   "scripts": {
     "test": "echo \"Error: no test specified\" && exit 1"
